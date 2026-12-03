@@ -213,6 +213,10 @@ The message receipt confirms acceptance by the other pane, not a completed answe
 
 The `temporary_role` tool uses the same operations as `/agent`. Start with `{"action":"help"}` or `{"action":"help","topic":"send"}` for the current pane, then `{"action":"status"}` for its actual links. `models` (optional `query`) returns exact configured IDs. `open` takes `name`, `job`, optional `work` and optional `model` (exact provider/model; defaults to Main without a picker), and optional `thinking` (one of that model’s `levels`); `send` takes `target` and `message`; `stop` takes a target in Main; `inbox` lists pending notes in Main. Use the **session ID** from status for a specific agent, `all` for a broadcast, or `main` from a child. Open visible panes or send messages only on request. An agent cannot use the tool to send a note during an automatic observation. A direct agent conversation or explicit command can. A stale ID never addresses a replacement with the same name.
 
+### Start an agent without Main's history (`--fresh`)
+
+`/agent --fresh Critic` opens the agent from an empty session linked to Main instead of a copy of the current branch. It then watches Main's prompts and answers from that moment on, like any other agent. Use it on a long session: the agent does not pay for the whole history on every turn, and it is not anchored by the reasoning that already convinced Main. Its job tells it to read the project files (for example `AGENTS.md`) for earlier decisions instead of guessing. The pane's status line reads `Critic · watching Main · fresh`. `--fresh` combines with `--work` in either order; the `temporary_role` tool takes `fresh: true`. Historian always starts empty, so the flag changes nothing there.
+
 ### Ask Historian from Main
 
 `/historian Why did we drop the first demo?` uses Main’s model for one read-only history turn. The answer appears right in this thread; no pane or inbox step is required. Or ask Main in ordinary language to consult Historian.

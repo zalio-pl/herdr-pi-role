@@ -16,11 +16,18 @@ export function message(s) {
   if (typeof s !== 'string' || !safeText(s) || s.length > 2400) throw Error('Use a nonempty message of at most 2,400 characters.');
   return safeText(s);
 }
-export function spec(raw, job, work = false, project = {}) {
+// Leading flags of /agent before the name, in any order: --work (workspace tools), --fresh (no copy of Main's history).
+export function openFlags(text) {
+  let rest = String(text ?? '').trim(), work = false, fresh = false, m;
+  while ((m = rest.match(/^--(work|fresh)(?:\s+|$)/i))) { if (m[1].toLowerCase() === 'work') work = true; else fresh = true; rest = rest.slice(m[0].length); }
+  return { work, fresh, rest };
+}
+export function spec(raw, job, work = false, project = {}, fresh = false) {
   const name = (raw || 'Critic').trim();
   if (!/^[a-z][a-z0-9_-]{0,31}$/i.test(name) || /^(main|all|open|status|inbox|send|stop|help)$/i.test(name)) throw Error('Use an agent name such as Critic or release-notes (one word, up to 32 characters).');
   if(name.toLowerCase()==='historian'&&work)throw Error('Historian is read-only. Open it without --work.');
-  return { name: project[name.toLowerCase()]?.name || name, job: message(job?.trim() || presets[name.toLowerCase()] || project[name.toLowerCase()]?.job || `Act as ${name}. Focus only on that job.`), work };
+  // Historian always starts without Main's history, so --fresh changes nothing there.
+  return { name: project[name.toLowerCase()]?.name || name, job: message(job?.trim() || presets[name.toLowerCase()] || project[name.toLowerCase()]?.job || `Act as ${name}. Focus only on that job.`), work, fresh: !!fresh && name.toLowerCase() !== 'historian' };
 }
 export function observation(m) {
   if (m.role !== 'user' && !(m.role === 'assistant' && (m.stopReason === 'stop' || m.stopReason === 'length'))) return;
@@ -48,7 +55,8 @@ export function fork(SessionManager, ctx, role) {
   const source = ctx.sessionManager, parent = source.getSessionFile(), dir = source.getSessionDir(), leaf = source.getLeafId();
   if (!parent) throw Error('Use a saved Pi conversation, not --no-session.');
   let child;
-  if(role.name.toLowerCase()==='historian')child=SessionManager.create(ctx.cwd,dir,{parentSession:parent});
+  // Historian and --fresh agents start from an empty session linked to Main; they see only what Main says from now on.
+  if(role.name.toLowerCase()==='historian'||role.fresh)child=SessionManager.create(ctx.cwd,dir,{parentSession:parent});
   else if (leaf && existsSync(parent)) {
     child = SessionManager.open(parent, dir, ctx.cwd);
     if (child.getSessionId() !== source.getSessionId() || !child.getEntry(leaf)) throw Error('Main changed before the fork; no pane was opened.');

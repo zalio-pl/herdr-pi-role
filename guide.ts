@@ -3,6 +3,7 @@ const presets = [['Critic','Missing info, blast radius, task size'],['Notes','Tr
 const topics = {
   open: ['Open an agent', '/agent [NAME] [one-sentence job]', 'Choose an agent, then its model. The fast default (Haiku) is highlighted, because agents are quick visual support. /agent Notes --model fast takes it without a picker; --model main uses Main’s model; --model provider/model pins an exact choice. You can also name your own agent. The fork starts here and watches future Main prompts and answers.'],
   work: ['Allow workspace tools', '/agent --work Notes Keep decisions in notes.md', 'Opt in at creation. The agent can use the write, edit and shell tools in the same project, even when Main itself is read-only. Otherwise it only has inspection and messaging tools.'],
+  fresh: ['Start without Main’s history', '/agent --fresh Critic', 'The agent starts empty instead of with a copy of this conversation, then watches Main’s prompts and answers from now on. Cheaper on a long session and not anchored by Main’s earlier reasoning; for earlier decisions it reads the project files. Combine with --work in any order. Historian always starts empty.'],
   send: ['Send a message', '/agent send TARGET MESSAGE', 'A direct request goes to the named agent. Its answer stays in its pane. Use all to broadcast. From a linked agent, send main queues a note; it never interrupts Main. There, /agent send main #2 sends finding 2 of the latest reply, and ↑ then Enter does the same from the keyboard.'],
   inbox: ['Read pending notes', '/agent inbox', 'Inspect notes without a model call. They join Main’s context on its next user prompt. Inspecting does not consume them.'],
   status: ['Inspect links', '/agent status', 'Opening means the new pane has not connected yet. Watching means its link is active. A stopped or disconnected pane is still an ordinary Pi conversation.'],
@@ -25,7 +26,7 @@ function choices(prefix,items,head='') {
 function roots(s){
   const common=[['status','Inspect this pane’s links'],['help','Show commands and examples']];
   if(s.mode==='role')return [...(linked(s)?[['send','Leave a note for Main'],['stop','Disconnect this agent']]:[]),...common];
-  return [...fresh(s),['open','Give a named agent one job'],...(children(s).length?[['send','Address one agent or all'],['stop','Disconnect one agent']]:[]),['inbox',`Read pending notes (${s.inbox})`],...common,['--work','Opt in to workspace changes']];
+  return [...fresh(s),['open','Give a named agent one job'],...(children(s).length?[['send','Address one agent or all'],['stop','Disconnect one agent']]:[]),['inbox',`Read pending notes (${s.inbox})`],...common,['--work','Opt in to workspace changes'],['--fresh','Start without Main’s history']];
 }
 export function roleCompletions(raw,s){
   if(/[\r\n]/.test(raw))return null;
@@ -35,7 +36,11 @@ export function roleCompletions(raw,s){
   if(lead==='send')return choices(tail,s.mode==='role'?(linked(s)?[['main','Queue a note without waking Main']]:[]):[...names(s),...(children(s).length?[['all','Broadcast to every linked agent']]:[])],head);
   if(s.mode==='role')return null;
   if(lead==='stop')return choices(tail,names(s),head);
-  if(['open','--work','open --work'].includes(lead))return choices(tail,[...fresh(s),...(lead==='open'?[['--work','Allow workspace tools']]:[])],head);
+  const flags=lead.split(' ');
+  if(flags.every((w,i)=>(w==='open'&&i===0)||w==='--work'||w==='--fresh')&&new Set(flags).size===flags.length){
+    const more=[['--work','Allow workspace tools'],['--fresh','Start without Main’s history']].filter(([f])=>!flags.includes(f));
+    return choices(tail,[...fresh(s),...(flags.length<3?more:[])],head);
+  }
   return null; // Never complete inside a free-form message or job.
 }
 export function roleHint(draft,s){
@@ -53,8 +58,9 @@ export function roleHint(draft,s){
   if(a==='status'||(!child&&a==='inbox'))return [`/agent ${a}`,topics[a][0]+'. No model call.'];
   const match=roleCompletions(raw,s)?.[0];if(match && !/\s$/.test(raw))return [`/agent ${match.value}`,match.description+' · Tab to complete.'];
   if(child)return ['/agent help',linked(s)?'Send to main, inspect status, or stop the link.':'Not linked. Use /agent status.'];
-  const work=/^(?:open\s+)?--work(?:\s|$)/i.test(raw);
-  return [work?'/agent --work <name> [job]':'/agent <name> [one-sentence job]',work?'May edit files or run commands in this project.':'Opens beside Main; inspection tools only.'];
+  const lead=raw.match(/^(?:open\s+)?((?:--(?:work|fresh)(?:\s+|$))*)/i)?.[1]??'', work=/--work/i.test(lead), isFresh=/--fresh/i.test(lead);
+  const usage=`/agent ${work?'--work ':''}${isFresh?'--fresh ':''}${work||isFresh?'<name> [job]':'<name> [one-sentence job]'}`;
+  return [usage,[work?'May edit files or run commands in this project.':'Opens beside Main; inspection tools only.',...(isFresh?['Starts without Main’s history.']:[])].join(' ')];
 }
 export function roleHelp(s,raw=''){
   const t=raw.trim().toLowerCase(),child=s.mode==='role';
@@ -62,6 +68,6 @@ export function roleHelp(s,raw=''){
     if(child&&t==='send')return `/agent send main <message>\nExample: /agent send main Check the cancellation policy.\n/agent send main #2 sends finding 2 of the latest reply (#1,3 sends two). ↑ then Enter does the same.\n${linked(s)?'Main reads it on its next prompt. Your usual replies stay here.':'This agent is disconnected; open a new one from Main to send notes.'}`;
     if(child&&t==='stop')return '/agent stop\nDisconnect this agent. Its conversation stays open.';
     const [,usage,details]=topics[t];return `${usage}\n${details}${t==='send'?'\nExample: /agent send '+(children(s)[0]?.name||'Critic')+' What should I double-check?':''}`;}
-  const list=child?[...(linked(s)?['↑ then Enter  ·  Send one numbered finding to Main','/agent send main #2  ·  Send finding 2 of the latest reply','/agent send main <message>  ·  Leave a note','/agent stop  ·  Disconnect this agent']:['No live link to Main. Open a fresh agent there to reconnect.']),'/agent status  ·  Check this link']:['/agent  ·  Open a Critic beside Main','/agent Notes  ·  Track decisions','/agent Research  ·  Check evidence','/historian QUESTION  ·  Answer here using Main’s history','/agent Historian  ·  Open a private history desk','/agent <name> [job]  ·  Give an agent your own job','/agent <name>  ·  Open a saved agent: the Job section of agents/<name>/agent.md','/agent --work <name> [job]  ·  Allow workspace changes','/agent send <name | all> <message>  ·  Address linked agents','/agent inbox  ·  Read pending notes','/agent status  ·  Inspect links','/agent stop <name>  ·  Disconnect, keep the pane'];
+  const list=child?[...(linked(s)?['↑ then Enter  ·  Send one numbered finding to Main','/agent send main #2  ·  Send finding 2 of the latest reply','/agent send main <message>  ·  Leave a note','/agent stop  ·  Disconnect this agent']:['No live link to Main. Open a fresh agent there to reconnect.']),'/agent status  ·  Check this link']:['/agent  ·  Open a Critic beside Main','/agent Notes  ·  Track decisions','/agent Research  ·  Check evidence','/historian QUESTION  ·  Answer here using Main’s history','/agent Historian  ·  Open a private history desk','/agent <name> [job]  ·  Give an agent your own job','/agent <name>  ·  Open a saved agent: the Job section of agents/<name>/agent.md','/agent --work <name> [job]  ·  Allow workspace changes','/agent --fresh <name> [job]  ·  Start without Main’s history','/agent send <name | all> <message>  ·  Address linked agents','/agent inbox  ·  Read pending notes','/agent status  ·  Inspect links','/agent stop <name>  ·  Disconnect, keep the pane'];
   return [...list,'','Choose an agent, then its model. Tab prepares a draft; Enter confirms. /agent Critic --model main skips the picker.','/agent help send  ·  Messaging examples'].join('\n');
 }
